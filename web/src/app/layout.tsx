@@ -17,11 +17,18 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Pedometer",
   description: "Walk to unlock memories",
+  manifest: "/manifest.webmanifest",
+  themeColor: "#000000",
+  icons: {
+    icon: "/favicon.ico",
+    apple: "/icon-192.png",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
+     
       <body className={`${geistSans.variable} ${geistMono.variable} min-h-dvh bg-background antialiased`}>
         {children}
         <Toaster /> {/* mounts Sonner toasts app-wide */}
