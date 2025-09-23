@@ -1,6 +1,6 @@
 // web/src/app/layout.tsx
 import "./globals.css";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 
@@ -18,12 +18,16 @@ export const metadata: Metadata = {
   title: "Pedometer",
   description: "Walk to unlock memories",
   manifest: "/manifest.webmanifest",
-  themeColor: "#000000",
   icons: {
     icon: "/favicon.ico",
     apple: "/icon-192.png",
   },
 };
+
+export const viewport: Viewport = {
+  themeColor: "#000000",
+};
+
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
