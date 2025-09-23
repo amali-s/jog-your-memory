@@ -8,6 +8,8 @@ import MotionPermissionDialog from "@/components/MotionPermissionDialog";
 import EditStepsDialog from "@/components/EditStepsDialog";
 import { useStepDetector } from "@/hooks/useStepDetector";
 import { toast } from "sonner";
+import Link from "next/link";
+
 
 const DEMO_MEMORIES = [
   { id: "m1", title: "Boardwalk Day", requiredSteps: 1242 },
@@ -35,7 +37,13 @@ export default function HomePage() {
 
   return (
     <main className="mx-auto max-w-md space-y-4 p-4">
-      <h1 className="text-2xl font-semibold">Pedometer</h1>
+      <h1 className="text-2xl font-semibold flex items-center justify-between"> 
+        Pedometer
+        <Link href="/settings" className="text-sm underline text-muted-foreground">
+        Settings
+        </Link>
+        </h1>
+
 
       <Card className="flex items-center justify-between rounded-2xl p-5">
         <div>

@@ -26,4 +26,12 @@ export const storage = {
       localStorage.setItem(key, JSON.stringify(value));
     },
   };
+
+  export const todayKey = (base: string, d = new Date()) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${base}:${y}-${m}-${day}`;
+  };
+  
   

@@ -1,61 +1,76 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { storage, storageJSON } from "@/lib/storage";
+import { storage, storageJSON, todayKey } from "@/lib/storage";
 import { StepDetector } from "@/lib/stepDetector";
 
-// Calibration keys + defaults (USED below)
+// ----- Calibration -----
 type Calibration = { threshold: number; minIntervalMs: number; alpha: number };
 const KEY_CAL = "steps:calibration";
 const DEFAULT_CAL: Calibration = { threshold: 1.2, minIntervalMs: 300, alpha: 0.92 };
 
-const KEY_TOTAL = "steps:total";
+// ----- Keys (daily total + change log) -----
+const BASE_TOTAL = "steps:total";
 const KEY_LOG = "steps:log";
 
 type ChangeLogItem = { ts: number; prev: number; next: number; reason?: string };
 
-// Helper: narrow the Safari-only static API without using `any`
+// Narrow the Safari-only static API without using `any`
 type DeviceMotionPermissionStatic = {
   requestPermission?: () => Promise<"granted" | "denied">;
 };
 
 export function useStepDetector() {
-  const [total, setTotal] = useState<number>(() => storage.getNumber(KEY_TOTAL, 0));
+  const [permission, setPermission] =
+    useState<"unknown" | "granted" | "denied">("unknown");
   const [isActive, setIsActive] = useState(false);
-  const [permission, setPermission] = useState<"unknown" | "granted" | "denied">("unknown");
 
-  // Read calibration on startup and build detector with it
+  // ----- DAILY TOTAL STATE -----
+  const [dayKey, setDayKey] = useState(() => todayKey(BASE_TOTAL));
+  const [total, setTotal] = useState<number>(() =>
+    storage.getNumber(dayKey, 0)
+  );
+
+  // persist today's total
+  useEffect(() => {
+    storage.setNumber(dayKey, total);
+  }, [dayKey, total]);
+
+  // rollover when the date changes (checks periodically and on visibility)
+  useEffect(() => {
+    const check = () => {
+      const k = todayKey(BASE_TOTAL);
+      if (k !== dayKey) {
+        setDayKey(k);
+        setTotal(storage.getNumber(k, 0));
+      }
+    };
+    const id = setInterval(check, 60_000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [dayKey]);
+
+  // ----- Step detector with calibration -----
   const initialCal = storageJSON.get<Calibration>(KEY_CAL, DEFAULT_CAL);
   const detectorRef = useRef(new StepDetector(initialCal));
 
-  // Persist total
-  useEffect(() => {
-    storage.setNumber(KEY_TOTAL, total);
-  }, [total]);
-
-  const logChange = (prev: number, next: number, reason?: string) => {
-    const log = storageJSON.get<ChangeLogItem[]>(KEY_LOG, []);
-    log.unshift({ ts: Date.now(), prev, next, reason });
-    storageJSON.set(KEY_LOG, log.slice(0, 50));
-  };
-
-  const setExact = (next: number, reason?: string) => {
-    next = Math.max(0, Math.floor(next));
-    setTotal((prev) => {
-      if (prev !== next) logChange(prev, next, reason);
-      return next;
-    });
-  };
-
-  const addManual = (n: number) => setTotal((t) => Math.max(0, t + Math.floor(n)));
-  const reset = () => setExact(0, "Reset");
-
-  // Re-read calibration and rebuild detector (called on visibility/storage changes)
   const reloadCalibration = () => {
     const cal = storageJSON.get<Calibration>(KEY_CAL, DEFAULT_CAL);
     detectorRef.current = new StepDetector(cal);
   };
 
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === KEY_CAL) reloadCalibration();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  // motion listener
   useEffect(() => {
     let handle: (e: DeviceMotionEvent) => void;
 
@@ -75,14 +90,18 @@ export function useStepDetector() {
     if (permission === "granted") start();
 
     return () => {
-      if (handle) window.removeEventListener("devicemotion", handle as unknown as EventListener);
+      if (handle)
+        window.removeEventListener(
+          "devicemotion",
+          handle as unknown as EventListener
+        );
       setIsActive(false);
     };
   }, [permission]);
 
-  // When returning to the tab, re-apply calibration
+  // re-apply calibration when tab becomes visible
   useEffect(() => {
-    const vis = () => {
+    const onVis = () => {
       if (document.hidden) {
         setIsActive(false);
       } else {
@@ -90,39 +109,58 @@ export function useStepDetector() {
         if (permission === "granted") setIsActive(true);
       }
     };
-    document.addEventListener("visibilitychange", vis);
-    return () => document.removeEventListener("visibilitychange", vis);
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
   }, [permission]);
 
-  // If calibration changes in another tab, update this tab
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === KEY_CAL) reloadCalibration();
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  // ----- editing helpers (uses KEY_LOG) -----
+  const logChange = (prev: number, next: number, reason?: string) => {
+    const log = storageJSON.get<ChangeLogItem[]>(KEY_LOG, []);
+    log.unshift({ ts: Date.now(), prev, next, reason });
+    storageJSON.set(KEY_LOG, log.slice(0, 50));
+  };
 
+  const setExact = (next: number, reason?: string) => {
+    next = Math.max(0, Math.floor(next));
+    setTotal((prev) => {
+      if (prev !== next) logChange(prev, next, reason);
+      return next;
+    });
+  };
+
+  const addManual = (n: number) =>
+    setTotal((t) => Math.max(0, t + Math.floor(n)));
+  const reset = () => setExact(0, "Reset");
+
+  // permission
   const requestPermission = async (): Promise<"granted" | "denied"> => {
-    const DM = (typeof DeviceMotionEvent !== "undefined"
-      ? (DeviceMotionEvent as unknown as DeviceMotionPermissionStatic)
-      : undefined);
+    const DM =
+      typeof DeviceMotionEvent !== "undefined"
+        ? (DeviceMotionEvent as unknown as DeviceMotionPermissionStatic)
+        : undefined;
 
     if (DM?.requestPermission) {
       try {
-        const status = await DM.requestPermission(); // "granted" | "denied"
+        const status = await DM.requestPermission();
         setPermission(status === "granted" ? "granted" : "denied");
         return status === "granted" ? "granted" : "denied";
       } catch {
         setPermission("denied");
         return "denied";
       }
-    } else {
-      // Non-iOS or browsers that don't require permission
-      setPermission("granted");
-      return "granted";
     }
+    setPermission("granted");
+    return "granted";
   };
 
-  return { total, isActive, permission, setPermission, requestPermission, addManual, reset, setExact };
+  return {
+    total,
+    isActive,
+    permission,
+    setPermission,
+    requestPermission,
+    addManual,
+    reset,
+    setExact,
+  };
 }
