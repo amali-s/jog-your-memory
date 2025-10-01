@@ -1,0 +1,10 @@
+{
+    "extends": "next/core-web-vitals",
+    "compilerOptions": {
+      "baseUrl": ".",
+      "paths": { "@/*": ["./src/*"] },
+      "skipLibCheck": true,
+      "noEmit": true
+    }
+  }
+  
